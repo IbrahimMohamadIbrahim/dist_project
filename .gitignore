@@ -1,0 +1,31 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python cache & build
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Environment & secrets
+.env
+.env.*
+
+# Large generated datasets (keep generator scripts, ignore large data files)
+data/*.csv
+data/*.npy
+data/*.npz
+data/*.parquet
+data/*.edgelist
+data/*.graphml
+
+# Dask worker scratch
+dask-worker-space/
