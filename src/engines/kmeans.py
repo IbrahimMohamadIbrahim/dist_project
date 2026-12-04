@@ -244,7 +244,7 @@ def run_kmeans(
                 # Scatter chunk slices once to workers to avoid resending points every iteration
                 chunk_arrays = [points[s:e] for s, e in index_chunks]
                 scattered_chunks = client.scatter(chunk_arrays, broadcast=False)
-                worker_addrs = list(client.scheduler_info().get("workers", {}).keys())
+                worker_addrs = list(client.scheduler_info(n_workers=-1).get("workers", {}).keys())
 
                 for it in range(max_iter):
                     if monitor.cancel_requested:
@@ -264,7 +264,7 @@ def run_kmeans(
                                     centers,
                                     it,
                                     workers=target_worker,
-                                    allow_other_workers=True,
+                                    allow_other_workers=False,
                                     pure=False,
                                 )
                                 futures.append(fut)

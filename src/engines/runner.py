@@ -106,19 +106,23 @@ def run_single_experiment(
 
 def compute_speedup_and_efficiency(results: list[ExperimentResult]) -> list[ExperimentResult]:
     """Update speedup S(n)=T1/Tn and efficiency E(n)=S(n)/n using matching sequential baselines."""
-    seq_times: dict[tuple[str, int], list[float]] = {}
+    def key(r: ExperimentResult) -> tuple:
+        # Baseline must solve the same workload (size, K, graph density, algorithm).
+        m = r.metrics
+        return (r.problem, r.dataset_size, m.get("k"), m.get("n_edges"), m.get("algorithm"))
+
+    seq_times: dict[tuple, list[float]] = {}
     for r in results:
         if r.mode == ExecutionMode.SEQUENTIAL.value:
-            seq_times.setdefault((r.problem, r.dataset_size), []).append(r.execution_time)
-
-    avg_seq = {k: sum(v) / len(v) for k, v in seq_times.items() if v}
+            seq_times.setdefault(key(r), []).append(r.execution_time)
 
     for r in results:
-        t1 = avg_seq.get((r.problem, r.dataset_size))
-        if t1 and r.execution_time > 0:
-            r.speedup = t1 / r.execution_time
+        times = seq_times.get(key(r))
+        if times and r.execution_time > 0:
+            r.speedup = (sum(times) / len(times)) / r.execution_time
             r.efficiency = r.speedup / max(1, r.num_workers)
         else:
-            r.speedup = 1.0
-            r.efficiency = 1.0 / max(1, r.num_workers)
+            # No matching sequential run: leave empty instead of inventing 1.0
+            r.speedup = float("nan")
+            r.efficiency = float("nan")
     return results

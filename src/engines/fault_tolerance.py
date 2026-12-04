@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 from typing import Any
 
@@ -18,6 +19,17 @@ from src.engines.montecarlo import (
     run_monte_carlo,
 )
 from src.monitoring.monitor import MonitoringEngine
+
+
+def _slow_mc_chunk(*args: Any) -> dict[str, Any]:
+    """Same simulation, slowed slightly so tasks are still running when the crash happens."""
+    time.sleep(0.2)
+    return _simulate_mc_chunk_dask(*args)
+
+
+def _processing_keys(address: str, dask_scheduler: Any = None) -> list[str]:
+    worker = dask_scheduler.workers.get(address)
+    return [str(ts.key) for ts in worker.processing] if worker else []
 
 
 def run_dask_fault_tolerance_demo(
@@ -62,7 +74,9 @@ def run_dask_fault_tolerance_demo(
     partials: list[dict[str, Any]] = []
     victim_worker = None
     failure_triggered = False
+    failure_triggered_confirmed = False
     recovered = False
+    interrupted: set[str] = set()
 
     with dask.config.set({"distributed.scheduler.allowed-failures": 5}):
         cluster = LocalCluster(
@@ -73,12 +87,12 @@ def run_dask_fault_tolerance_demo(
         )
         client = Client(cluster)
         try:
-            workers = list(client.scheduler_info().get("workers", {}).keys())
+            workers = list(client.scheduler_info(n_workers=-1).get("workers", {}).keys())
             monitor.log_event(f"Cluster ready with {len(workers)} Dask workers.")
 
             futures = [
                 client.submit(
-                    _simulate_mc_chunk_dask,
+                    _slow_mc_chunk,
                     c_idx,
                     e - s,
                     child_seeds[c_idx],
@@ -108,7 +122,7 @@ def run_dask_fault_tolerance_demo(
                     worker_id=str(res["worker_pid"]),
                     start_time=max(0.0, res["start_time"] - t_start),
                     end_time=max(0.0, res["end_time"] - t_start),
-                    status="rescheduled" if failure_triggered else "completed",
+                    status="rescheduled" if str(fut.key) in interrupted else "completed",
                     chunk_size=res["chunk_len"],
                 )
                 all_records.append(rec)
@@ -117,31 +131,44 @@ def run_dask_fault_tolerance_demo(
                 # Mid-flight: stop one worker and detect the failure
                 if not failure_triggered and completed_count >= kill_after:
                     failure_triggered = True
-                    current_workers = list(client.scheduler_info().get("workers", {}).keys())
-                    if len(current_workers) >= 2:
-                        victim_worker = current_workers[-1]
+                    current_workers = list(client.scheduler_info(n_workers=-1)["workers"])
+                    unfinished = {str(f.key) for f in futures if not f.done()}
+                    if len(current_workers) >= 2 and unfinished:
+                        # Pick a worker that is busy right now
+                        for address in current_workers:
+                            keys = client.run_on_scheduler(_processing_keys, address)
+                            victim_worker = address
+                            if keys:
+                                interrupted = set(keys)
+                                break
                         monitor.record_failure(
-                            f"Stopping worker {victim_worker} mid-computation!"
+                            f"Crashing worker {victim_worker} (running {len(interrupted)} task(s))"
                         )
                         try:
-                            client.retire_workers(
-                                workers=[victim_worker],
-                                close_workers=True,
-                                remove=True,
-                            )
+                            # Hard process exit: a real crash, not a graceful retirement
+                            client.run(os._exit, 1, workers=[victim_worker])
                         except Exception:
-                            pass
-                        # Wait briefly for scheduler to reflect worker removal
-                        time.sleep(0.1)
-                        remaining = list(client.scheduler_info().get("workers", {}).keys())
-                        monitor.set_active_workers(len(remaining))
+                            pass  # expected: the connection drops when the process dies
+
+                        deadline = time.time() + 15
+                        while time.time() < deadline:
+                            alive = client.scheduler_info(n_workers=-1)["workers"]
+                            if victim_worker not in alive:
+                                failure_triggered_confirmed = True
+                                break
+                            time.sleep(0.05)
+                        monitor.set_active_workers(len(alive))
                         monitor.log_event(
-                            f"Failure detected: active workers dropped {len(current_workers)} -> {len(remaining)}. "
-                            f"Unfinished tasks rescheduled onto remaining workers."
+                            f"Worker lost: {victim_worker not in alive}. "
+                            f"Dask reschedules its unfinished tasks; the nanny may start a replacement."
                         )
-                        recovered = True
 
             stats = _combine_mc_partials(partials, initial_value)
+            # Recovered only if the worker really died and every simulation still finished
+            recovered = (
+                failure_triggered_confirmed
+                and stats["total_simulations"] == n_simulations
+            )
 
             # Verify correctness against sequential reference
             seq_ref = run_monte_carlo(
@@ -170,7 +197,7 @@ def run_dask_fault_tolerance_demo(
             monitor.stop_monitoring(status=status if "status" in locals() else "failed")
 
     compute_time_acc = (
-        sum(r.duration for r in all_records) / max(1, num_workers - (1 if recovered else 0))
+        sum(r.duration for r in all_records) / max(1, num_workers)
     )
     return ExperimentResult(
         problem="montecarlo_fault_tolerance",
@@ -193,7 +220,7 @@ def run_dask_fault_tolerance_demo(
         metrics={
             **stats,
             "victim_worker": victim_worker,
-            "failure_detected": failure_triggered,
+            "failure_detected": failure_triggered_confirmed,
             "recovered": recovered,
             "verified_against_sequential": verified,
         },

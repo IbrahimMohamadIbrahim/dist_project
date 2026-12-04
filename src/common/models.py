@@ -74,8 +74,8 @@ class ExperimentResult:
     task_records: list[TaskRecord] = field(default_factory=list)
     metrics: dict[str, Any] = field(default_factory=dict)
     events: list[str] = field(default_factory=list)
-    speedup: float = 1.0
-    efficiency: float = 1.0
+    speedup: float = float("nan")
+    efficiency: float = float("nan")
 
     def to_summary_dict(self) -> dict[str, Any]:
         """Return a flat dictionary suitable for CSV export and history tables."""

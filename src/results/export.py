@@ -98,7 +98,7 @@ def generate_pdf_report(
             "peak_ram_mb",
         ]
         present_cols = [c for c in cols if c in df.columns]
-        table_data = [present_cols] + df[present_cols].head(20).astype(str).values.tolist()
+        table_data = [present_cols] + df[present_cols].fillna("N/A").astype(str).values.tolist()
         t_res = Table(table_data, repeatRows=1)
         t_res.setStyle(
             TableStyle(

@@ -130,7 +130,7 @@ def _background_experiment_job(
                 )
                 results_buffer.append(res)
     except Exception as exc:
-        error_holder.append(str(exc))
+        error_holder.append(f"{type(exc).__name__}: {exc}")
 
 
 def _background_ft_job(
@@ -149,13 +149,15 @@ def _background_ft_job(
         )
         results_buffer.append(res)
     except Exception as exc:
-        error_holder.append(str(exc))
+        error_holder.append(f"{type(exc).__name__}: {exc}")
 
 
 def _sync_finished_job() -> None:
     thread: threading.Thread | None = st.session_state.worker_thread
     if st.session_state.job_running and thread is not None and not thread.is_alive():
         st.session_state.job_running = False
+        errors = st.session_state.get("_err_holder") or []
+        st.session_state.job_error = "\n".join(errors) or None
         if st.session_state.job_results_buffer:
             for r in st.session_state.job_results_buffer:
                 if r.problem == "montecarlo_fault_tolerance":
@@ -174,6 +176,9 @@ st.caption(
     "Compare Sequential, Multi-core (multiprocessing), and Distributed (Dask) execution "
     "across K-Means Clustering, Large-Scale Graph Processing, and Monte Carlo Simulation."
 )
+
+if st.session_state.job_error:
+    st.error(f"Experiment failed: {st.session_state.job_error}")
 
 tab_config, tab_monitor, tab_results = st.tabs(
     ["⚙️ Configure & Run", "📡 Live Monitor", "📊 Results & Export"]
@@ -246,6 +251,8 @@ with tab_config:
             kmeans_k, kmeans_features, kmeans_max_iter, mc_assets = 5, 4, 25, 4
 
         else:  # montecarlo
+            if dataset_source == "Upload File":
+                st.info("Monte Carlo has no file upload; synthetic portfolio data is used.")
             dataset_size = st.select_slider(
                 "Number of Simulations",
                 options=[10_000, 100_000, 500_000, 1_000_000, 5_000_000, 10_000_000],
@@ -377,6 +384,7 @@ with tab_monitor:
         disabled=st.session_state.job_running,
     ):
         st.session_state.job_results_buffer = []
+        st.session_state.job_error = None
         err_holder = []
         st.session_state._err_holder = err_holder
         t = threading.Thread(
@@ -396,7 +404,7 @@ with tab_monitor:
 
     if st.session_state.ft_result is not None:
         ft = st.session_state.ft_result
-        verified = ft.metrics.get("verified_against_sequential", False)
+        verified = ft.metrics.get("verified_against_sequential", False) and ft.metrics.get("recovered", False)
         if verified:
             st.success(
                 f"Fault-Tolerance Recovery PASSED | Victim Worker: `{ft.metrics.get('victim_worker')}` | "
@@ -424,7 +432,8 @@ with tab_results:
             k1, k2, k3, k4 = st.columns(4)
             k1.metric("Total Runs", len(df))
             k2.metric("Fastest Mode", str(fastest["mode"]))
-            k3.metric("Best Speedup", f"{df['speedup'].max():.2f}x")
+            best = df["speedup"].max()
+            k3.metric("Best Speedup", "N/A" if pd.isna(best) else f"{best:.2f}x")
             k4.metric("Max Peak RAM", f"{df['peak_ram_mb'].max():.1f} MB")
 
             c_left, c_right = st.columns(2)

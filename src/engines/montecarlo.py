@@ -277,7 +277,7 @@ def run_monte_carlo(
             assert client is not None
 
             try:
-                worker_addrs = list(client.scheduler_info().get("workers", {}).keys())
+                worker_addrs = list(client.scheduler_info(n_workers=-1).get("workers", {}).keys())
                 futures = []
                 if scheduling == SchedulingPolicy.STATIC and worker_addrs:
                     buckets = assign_static_chunks(
@@ -297,7 +297,7 @@ def run_monte_carlo(
                                     chol,
                                     horizon,
                                     workers=[worker_addrs[w_idx]],
-                                    allow_other_workers=True,
+                                    allow_other_workers=False,
                                     pure=False,
                                 )
                             )

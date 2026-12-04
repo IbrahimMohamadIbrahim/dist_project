@@ -452,7 +452,7 @@ def run_graph_processing(
             assert client is not None
 
             try:
-                worker_addrs = list(client.scheduler_info().get("workers", {}).keys())
+                worker_addrs = list(client.scheduler_info(n_workers=-1).get("workers", {}).keys())
 
                 if run_bfs and not monitor.cancel_requested:
                     out_adj_fut = client.scatter(out_adj, broadcast=True)
@@ -470,7 +470,7 @@ def run_graph_processing(
                                         bfs_sources[s:e],
                                         out_adj_fut,
                                         workers=[worker_addrs[w_idx]],
-                                        allow_other_workers=True,
+                                        allow_other_workers=False,
                                         pure=False,
                                     )
                                 )
@@ -533,7 +533,7 @@ def run_graph_processing(
                                             base_val,
                                             it,
                                             workers=[worker_addrs[w_idx]],
-                                            allow_other_workers=True,
+                                            allow_other_workers=False,
                                             pure=False,
                                         )
                                     )
@@ -603,7 +603,7 @@ def run_graph_processing(
                                         out_slices[c_idx],
                                         n_nodes,
                                         workers=[worker_addrs[w_idx]],
-                                        allow_other_workers=True,
+                                        allow_other_workers=False,
                                         pure=False,
                                     )
                                 )
@@ -670,6 +670,7 @@ def run_graph_processing(
         task_records=all_records,
         events=monitor.events,
         metrics={
+            "algorithm": algorithm,
             "n_nodes": n_nodes,
             "n_edges": n_edges,
             "pr_iterations": pr_iters,
