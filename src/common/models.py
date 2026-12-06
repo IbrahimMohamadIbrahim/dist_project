@@ -76,6 +76,12 @@ class ExperimentResult:
     events: list[str] = field(default_factory=list)
     speedup: float = float("nan")
     efficiency: float = float("nan")
+    startup_time: float = 0.0
+    speedup_incl_setup: float = float("nan")
+
+    @property
+    def total_wall_time(self) -> float:
+        return self.startup_time + self.execution_time
 
     def to_summary_dict(self) -> dict[str, Any]:
         """Return a flat dictionary suitable for CSV export and history tables."""
@@ -89,9 +95,12 @@ class ExperimentResult:
             "dataset_size": self.dataset_size,
             "repetition": self.repetition,
             "execution_time_s": round(self.execution_time, 6),
+            "startup_time_s": round(self.startup_time, 6),
+            "total_wall_time_s": round(self.total_wall_time, 6),
             "compute_time_s": round(self.compute_time, 6),
             "comm_overhead_est_s": round(self.comm_overhead_est, 6),
             "speedup": round(self.speedup, 4),
+            "speedup_incl_setup": round(self.speedup_incl_setup, 4),
             "efficiency": round(self.efficiency, 4),
             "peak_ram_mb": round(self.peak_ram_mb, 2),
             "avg_cpu_percent": round(self.avg_cpu_percent, 2),

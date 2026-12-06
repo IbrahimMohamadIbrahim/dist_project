@@ -20,6 +20,10 @@ from src.common.models import (
 from src.monitoring.monitor import MonitoringEngine
 
 
+def _noop(_: int) -> None:
+    return None
+
+
 def _simulate_mc_chunk(
     args: tuple[
         int,
@@ -191,6 +195,7 @@ def run_monte_carlo(
     assert monitor is not None
     monitor.start(mode=mode.value, total_tasks=n_chunks, active_workers=effective_workers)
 
+    startup_time = 0.0
     t_start = time.perf_counter()
     compute_time_acc = 0.0
     all_records: list[TaskRecord] = []
@@ -198,6 +203,7 @@ def run_monte_carlo(
 
     try:
         if mode == ExecutionMode.SEQUENTIAL:
+            t_start = time.perf_counter()
             for idx, (s, e) in enumerate(index_chunks):
                 if monitor.cancel_requested:
                     break
@@ -218,7 +224,11 @@ def run_monte_carlo(
 
         elif mode == ExecutionMode.MULTICORE:
             ctx = mp.get_context("spawn")
+            setup_t0 = time.perf_counter()
             with ctx.Pool(processes=effective_workers) as pool:
+                pool.map(_noop, range(effective_workers))
+                startup_time = time.perf_counter() - setup_t0
+                t_start = time.perf_counter()
                 if scheduling == SchedulingPolicy.STATIC:
                     buckets = assign_static_chunks(
                         index_chunks, effective_workers, load_balanced=load_balanced
@@ -266,6 +276,7 @@ def run_monte_carlo(
             owns_client = dask_client is None
             cluster = None
             client = dask_client
+            setup_t0 = time.perf_counter()
             if owns_client:
                 cluster = LocalCluster(
                     n_workers=effective_workers,
@@ -277,6 +288,13 @@ def run_monte_carlo(
             assert client is not None
 
             try:
+                if owns_client:
+                    try:
+                        client.wait_for_workers(effective_workers, timeout=120)
+                    except Exception as exc:
+                        monitor.log_event(f"Timed out waiting for Dask workers: {exc}")
+                startup_time = time.perf_counter() - setup_t0
+                t_start = time.perf_counter()
                 worker_addrs = list(client.scheduler_info(n_workers=-1).get("workers", {}).keys())
                 futures = []
                 if scheduling == SchedulingPolicy.STATIC and worker_addrs:
@@ -373,6 +391,7 @@ def run_monte_carlo(
         dataset_size=n_simulations,
         repetition=repetition,
         execution_time=total_time,
+        startup_time=startup_time,
         compute_time=compute_time_acc,
         comm_overhead_est=comm_overhead,
         peak_ram_mb=monitor.peak_ram_mb,

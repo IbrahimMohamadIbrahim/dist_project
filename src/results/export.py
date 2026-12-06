@@ -133,7 +133,9 @@ def generate_pdf_report(
                 "2. Multi-core vs Distributed: Python multiprocessing avoids network/scheduler serialization "
                 "overhead on a single node, while Dask Distributed adds task-graph scheduling and fault tolerance. "
                 "3. Chunk Size & Scheduling: Too-small chunks increase task creation and IPC overhead; too-large "
-                "chunks reduce worker utilization. Dynamic scheduling and LPT load balancing mitigate stragglers. "
+                "chunks reduce worker utilization. Dynamic scheduling and LPT load balancing mitigate stragglers "
+                "on skewed workloads (e.g., Barabasi-Albert graphs), while on uniform-cost K-Means and Monte Carlo "
+                "chunks LPT is a genuine no-op. "
                 "4. Fault Tolerance: Dask detects worker loss and reschedules unfinished tasks onto healthy workers.",
                 styles["Normal"],
             )

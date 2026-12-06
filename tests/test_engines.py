@@ -147,13 +147,58 @@ def test_montecarlo_all_modes_identical(n_sims, chunk_size, num_workers):
 # Section 6.4: Dask Fault-Tolerance Scenario
 # ---------------------------------------------------------------------------
 def test_dask_fault_tolerance_recovery():
+    n_sims = 50_000
+    chunk_size = 5_000
     res = run_dask_fault_tolerance_demo(
-        n_simulations=50_000,
-        chunk_size=5_000,
+        n_simulations=n_sims,
+        chunk_size=chunk_size,
         num_workers=3,
         seed=42,
     )
     assert res.metrics["failure_detected"] is True
     assert res.metrics["recovered"] is True
     assert res.metrics["verified_against_sequential"] is True
-    assert res.metrics["total_simulations"] == 50_000
+    assert res.metrics["total_simulations"] == n_sims
+    assert res.metrics["victim_worker"] is not None
+    assert len(res.task_records) == n_sims // chunk_size
+
+
+# ---------------------------------------------------------------------------
+# Parallel BFS & Startup Time Telemetry Tests
+# ---------------------------------------------------------------------------
+def test_bfs_runs_in_parallel():
+    out_adj, in_adj = generate_graph(
+        n_nodes=3_000, avg_degree=8, graph_type="barabasi_albert", seed=42
+    )
+    res_seq = run_graph_processing(
+        out_adj, in_adj, algorithm="bfs", mode="sequential", chunk_size=500
+    )
+    res_mc = run_graph_processing(
+        out_adj, in_adj, algorithm="bfs", mode="multicore", num_workers=2, chunk_size=500
+    )
+    assert res_mc.metrics["bfs_task_count"] > 1
+    assert res_mc.completed_tasks == res_mc.metrics["bfs_task_count"]
+    for src, dist in res_seq.metrics["bfs_distances"].items():
+        np.testing.assert_array_equal(res_mc.metrics["bfs_distances"][src], dist)
+
+
+def test_startup_time_recorded():
+    pts = generate_kmeans_data(200, n_features=3, n_centers=3, seed=42)
+    init_c = init_kmeans_centers(pts, 3, seed=42)
+
+    res_seq = run_kmeans(
+        pts, k=3, mode="sequential", chunk_size=100, initial_centers=init_c, max_iter=10
+    )
+    assert res_seq.startup_time == 0.0
+
+    res_dist = run_kmeans(
+        pts,
+        k=3,
+        mode="distributed",
+        num_workers=2,
+        chunk_size=100,
+        initial_centers=init_c,
+        max_iter=10,
+    )
+    assert res_dist.startup_time > 0.0
+    assert abs(res_dist.total_wall_time - (res_dist.startup_time + res_dist.execution_time)) < 1e-6

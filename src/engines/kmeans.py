@@ -19,6 +19,10 @@ from src.common.models import (
 from src.monitoring.monitor import MonitoringEngine
 
 
+def _noop(_: int) -> None:
+    return None
+
+
 def _assign_chunk(args: tuple[int, np.ndarray, np.ndarray, int]) -> dict[str, Any]:
     """Worker function: assign a chunk of points to nearest centers and return partial sums."""
     chunk_idx, chunk_points, centers, iteration = args
@@ -139,6 +143,7 @@ def run_kmeans(
     assert monitor is not None
     monitor.start(mode=mode.value, total_tasks=n_chunks * max_iter, active_workers=effective_workers)
 
+    startup_time = 0.0
     t_start = time.perf_counter()
     compute_time_acc = 0.0
     final_sse = 0.0
@@ -147,6 +152,7 @@ def run_kmeans(
 
     try:
         if mode == ExecutionMode.SEQUENTIAL:
+            t_start = time.perf_counter()
             for it in range(max_iter):
                 if monitor.cancel_requested:
                     break
@@ -175,7 +181,11 @@ def run_kmeans(
 
         elif mode == ExecutionMode.MULTICORE:
             ctx = mp.get_context("spawn")
+            setup_t0 = time.perf_counter()
             with ctx.Pool(processes=effective_workers) as pool:
+                pool.map(_noop, range(effective_workers))
+                startup_time = time.perf_counter() - setup_t0
+                t_start = time.perf_counter()
                 for it in range(max_iter):
                     if monitor.cancel_requested:
                         break
@@ -230,6 +240,7 @@ def run_kmeans(
             owns_client = dask_client is None
             cluster = None
             client = dask_client
+            setup_t0 = time.perf_counter()
             if owns_client:
                 cluster = LocalCluster(
                     n_workers=effective_workers,
@@ -241,6 +252,13 @@ def run_kmeans(
 
             assert client is not None
             try:
+                if owns_client:
+                    try:
+                        client.wait_for_workers(effective_workers, timeout=120)
+                    except Exception as exc:
+                        monitor.log_event(f"Timed out waiting for Dask workers: {exc}")
+                startup_time = time.perf_counter() - setup_t0
+                t_start = time.perf_counter()
                 # Scatter chunk slices once to workers to avoid resending points every iteration
                 chunk_arrays = [points[s:e] for s, e in index_chunks]
                 scattered_chunks = client.scatter(chunk_arrays, broadcast=False)
@@ -342,6 +360,7 @@ def run_kmeans(
         dataset_size=n_points,
         repetition=repetition,
         execution_time=total_time,
+        startup_time=startup_time,
         compute_time=compute_time_acc,
         comm_overhead_est=comm_overhead,
         peak_ram_mb=monitor.peak_ram_mb,

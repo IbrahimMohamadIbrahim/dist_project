@@ -112,9 +112,11 @@ def compute_speedup_and_efficiency(results: list[ExperimentResult]) -> list[Expe
         return (r.problem, r.dataset_size, m.get("k"), m.get("n_edges"), m.get("algorithm"))
 
     seq_times: dict[tuple, list[float]] = {}
+    seq_wall_times: dict[tuple, list[float]] = {}
     for r in results:
         if r.mode == ExecutionMode.SEQUENTIAL.value:
             seq_times.setdefault(key(r), []).append(r.execution_time)
+            seq_wall_times.setdefault(key(r), []).append(r.total_wall_time)
 
     for r in results:
         times = seq_times.get(key(r))
@@ -125,4 +127,10 @@ def compute_speedup_and_efficiency(results: list[ExperimentResult]) -> list[Expe
             # No matching sequential run: leave empty instead of inventing 1.0
             r.speedup = float("nan")
             r.efficiency = float("nan")
+
+        wall_times = seq_wall_times.get(key(r))
+        if wall_times and r.total_wall_time > 0:
+            r.speedup_incl_setup = (sum(wall_times) / len(wall_times)) / r.total_wall_time
+        else:
+            r.speedup_incl_setup = float("nan")
     return results

@@ -379,6 +379,21 @@ with tab_monitor:
         "terminates one worker mid-execution, detects the failure, reschedules unfinished "
         "tasks onto remaining workers, and verifies the result matches Sequential."
     )
+    ft_col1, ft_col2 = st.columns(2)
+    ft_sims = ft_col1.number_input(
+        "Simulations",
+        min_value=10_000,
+        max_value=5_000_000,
+        value=400_000,
+        step=50_000,
+    )
+    ft_chunk = ft_col2.number_input(
+        "Chunk size",
+        min_value=1_000,
+        max_value=500_000,
+        value=20_000,
+        step=5_000,
+    )
     if st.button(
         "🔥 Run Fault-Tolerance Demo",
         disabled=st.session_state.job_running,
@@ -390,7 +405,12 @@ with tab_monitor:
         t = threading.Thread(
             target=_background_ft_job,
             args=(
-                {"ft_sims": 400_000, "ft_chunk": 20_000, "num_workers": 4, "seed": 42},
+                {
+                    "ft_sims": int(ft_sims),
+                    "ft_chunk": int(ft_chunk),
+                    "num_workers": int(num_workers),
+                    "seed": int(seed),
+                },
                 st.session_state.monitor,
                 st.session_state.job_results_buffer,
                 err_holder,
@@ -404,15 +424,20 @@ with tab_monitor:
 
     if st.session_state.ft_result is not None:
         ft = st.session_state.ft_result
-        verified = ft.metrics.get("verified_against_sequential", False) and ft.metrics.get("recovered", False)
+        verified_seq = ft.metrics.get("verified_against_sequential", False)
+        verified = verified_seq and ft.metrics.get("recovered", False)
         if verified:
             st.success(
                 f"Fault-Tolerance Recovery PASSED | Victim Worker: `{ft.metrics.get('victim_worker')}` | "
+                f"Task Records: {len(ft.task_records)} | Verified vs Sequential: {verified_seq} | "
                 f"Time: {ft.execution_time:.2f}s | Completed: {ft.completed_tasks} | "
                 f"Mean Return: {ft.metrics.get('mean_return', 0):.6f}"
             )
         else:
-            st.error("Fault-Tolerance verification failed.")
+            st.error(
+                f"Fault-Tolerance verification failed | Victim Worker: `{ft.metrics.get('victim_worker')}` | "
+                f"Task Records: {len(ft.task_records)} | Verified vs Sequential: {verified_seq}"
+            )
 
     st.subheader("Live Execution Events")
     st.code("\n".join(snap.events) if snap.events else "No events recorded yet.", language="text")

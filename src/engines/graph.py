@@ -20,6 +20,18 @@ from src.common.models import (
 from src.monitoring.monitor import MonitoringEngine
 
 
+_GRAPH: list[list[int]] = []
+
+
+def _noop(_: int) -> None:
+    return None
+
+
+def _init_graph(out_adj: list[list[int]]) -> None:
+    global _GRAPH
+    _GRAPH = out_adj
+
+
 def _bfs_single(out_adj: list[list[int]], source: int) -> np.ndarray:
     """Compute unweighted shortest path distances from source to all nodes (-1 if unreachable)."""
     n = len(out_adj)
@@ -58,6 +70,23 @@ def _bfs_static_bucket(
     out = []
     for chunk_idx, sources_chunk in items:
         res = _bfs_chunk_worker((chunk_idx, sources_chunk, out_adj))
+        res["worker_pid"] = f"worker-{worker_idx}"
+        out.append(res)
+    return out
+
+
+def _bfs_chunk_pool(args: tuple[int, list[int]]) -> dict[str, Any]:
+    chunk_idx, sources_chunk = args
+    return _bfs_chunk_worker((chunk_idx, sources_chunk, _GRAPH))
+
+
+def _bfs_static_bucket_pool(
+    args: tuple[int, list[tuple[int, list[int]]]],
+) -> list[dict[str, Any]]:
+    worker_idx, items = args
+    out = []
+    for chunk_idx, sources_chunk in items:
+        res = _bfs_chunk_worker((chunk_idx, sources_chunk, _GRAPH))
         res["worker_pid"] = f"worker-{worker_idx}"
         out.append(res)
     return out
@@ -195,6 +224,7 @@ def run_graph_processing(
     mode: ExecutionMode | str = ExecutionMode.SEQUENTIAL,
     num_workers: int = 4,
     chunk_size: int = 500,
+    bfs_sources_per_task: int = 4,
     scheduling: SchedulingPolicy | str = SchedulingPolicy.DYNAMIC,
     load_balanced: bool = False,
     damping: float = 0.85,
@@ -221,7 +251,8 @@ def run_graph_processing(
     run_deg = algorithm in ("all", "degree")
 
     node_chunks = make_index_chunks(n_nodes, chunk_size)
-    source_chunks = make_index_chunks(len(bfs_sources), max(1, min(chunk_size, len(bfs_sources))))
+    per_task = max(1, min(bfs_sources_per_task, len(bfs_sources)))
+    source_chunks = make_index_chunks(len(bfs_sources), per_task)
     node_weights = [float(sum(len(in_adj[v]) for v in range(s, e)) + 1) for s, e in node_chunks]
 
     own_monitor = monitor is None
@@ -231,6 +262,7 @@ def run_graph_processing(
     est_tasks = (len(source_chunks) if run_bfs else 0) + (len(node_chunks) * pr_max_iter if run_pr else 0) + (len(node_chunks) if run_deg else 0)
     monitor.start(mode=mode.value, total_tasks=max(1, est_tasks), active_workers=effective_workers)
 
+    startup_time = 0.0
     t_start = time.perf_counter()
     compute_time_acc = 0.0
     all_records: list[TaskRecord] = []
@@ -245,6 +277,7 @@ def run_graph_processing(
 
     try:
         if mode == ExecutionMode.SEQUENTIAL:
+            t_start = time.perf_counter()
             if run_bfs and not monitor.cancel_requested:
                 for idx, (s, e) in enumerate(source_chunks):
                     res = _bfs_chunk_worker((idx, bfs_sources[s:e], out_adj))
@@ -308,7 +341,15 @@ def run_graph_processing(
 
         elif mode == ExecutionMode.MULTICORE:
             ctx = mp.get_context("spawn")
-            with ctx.Pool(processes=effective_workers) as pool:
+            setup_t0 = time.perf_counter()
+            with ctx.Pool(
+                processes=effective_workers,
+                initializer=_init_graph,
+                initargs=(out_adj,),
+            ) as pool:
+                pool.map(_noop, range(effective_workers))
+                startup_time = time.perf_counter() - setup_t0
+                t_start = time.perf_counter()
                 if run_bfs and not monitor.cancel_requested:
                     partials = []
                     if scheduling == SchedulingPolicy.STATIC:
@@ -316,15 +357,15 @@ def run_graph_processing(
                             source_chunks, effective_workers, load_balanced=load_balanced
                         )
                         tasks = [
-                            (w_idx, [(c_idx, bfs_sources[s:e]) for c_idx, (s, e) in bucket], out_adj)
+                            (w_idx, [(c_idx, bfs_sources[s:e]) for c_idx, (s, e) in bucket])
                             for w_idx, bucket in enumerate(buckets)
                             if bucket
                         ]
-                        for sublist in pool.map(_bfs_static_bucket, tasks):
+                        for sublist in pool.map(_bfs_static_bucket_pool, tasks):
                             partials.extend(sublist)
                     else:
-                        tasks = [(idx, bfs_sources[s:e], out_adj) for idx, (s, e) in enumerate(source_chunks)]
-                        for res in pool.imap_unordered(_bfs_chunk_worker, tasks, chunksize=1):
+                        tasks = [(idx, bfs_sources[s:e]) for idx, (s, e) in enumerate(source_chunks)]
+                        for res in pool.imap_unordered(_bfs_chunk_pool, tasks, chunksize=1):
                             partials.append(res)
 
                     compute_time_acc += sum(r["end_time"] - r["start_time"] for r in partials) / effective_workers
@@ -441,6 +482,7 @@ def run_graph_processing(
             owns_client = dask_client is None
             cluster = None
             client = dask_client
+            setup_t0 = time.perf_counter()
             if owns_client:
                 cluster = LocalCluster(
                     n_workers=effective_workers,
@@ -452,6 +494,13 @@ def run_graph_processing(
             assert client is not None
 
             try:
+                if owns_client:
+                    try:
+                        client.wait_for_workers(effective_workers, timeout=120)
+                    except Exception as exc:
+                        monitor.log_event(f"Timed out waiting for Dask workers: {exc}")
+                startup_time = time.perf_counter() - setup_t0
+                t_start = time.perf_counter()
                 worker_addrs = list(client.scheduler_info(n_workers=-1).get("workers", {}).keys())
 
                 if run_bfs and not monitor.cancel_requested:
@@ -661,6 +710,7 @@ def run_graph_processing(
         dataset_size=n_nodes,
         repetition=repetition,
         execution_time=total_time,
+        startup_time=startup_time,
         compute_time=compute_time_acc,
         comm_overhead_est=comm_overhead,
         peak_ram_mb=monitor.peak_ram_mb,
@@ -675,6 +725,7 @@ def run_graph_processing(
             "n_edges": n_edges,
             "pr_iterations": pr_iters,
             "bfs_sources_count": len(bfs_sources) if run_bfs else 0,
+            "bfs_task_count": len(source_chunks) if run_bfs else 0,
             "bfs_distances": bfs_distances,
             "pagerank": pagerank_scores,
             "degree_centrality": degree_centrality,
