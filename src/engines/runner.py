@@ -107,9 +107,9 @@ def run_single_experiment(
 def compute_speedup_and_efficiency(results: list[ExperimentResult]) -> list[ExperimentResult]:
     """Update speedup S(n)=T1/Tn and efficiency E(n)=S(n)/n using matching sequential baselines."""
     def key(r: ExperimentResult) -> tuple:
-        # Baseline must solve the same workload (size, K, graph density, algorithm).
+        # Baseline must solve the same workload (size, chunk_size, K, graph density, algorithm).
         m = r.metrics
-        return (r.problem, r.dataset_size, m.get("k"), m.get("n_edges"), m.get("algorithm"))
+        return (r.problem, r.dataset_size, r.chunk_size, m.get("k"), m.get("n_edges"), m.get("algorithm"))
 
     seq_times: dict[tuple, list[float]] = {}
     seq_wall_times: dict[tuple, list[float]] = {}

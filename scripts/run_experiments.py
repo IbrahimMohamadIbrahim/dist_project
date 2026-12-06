@@ -7,7 +7,6 @@ import sys
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
@@ -59,14 +58,41 @@ def validate(results: list[ExperimentResult]) -> None:
                 )
                 sys.exit(1)
 
-    # 2. If a parallel row has a matching sequential baseline, speedup must not be NaN.
-    def workload_key(r: ExperimentResult) -> tuple:
-        m = r.metrics
-        return (r.problem, r.dataset_size, m.get("k"), m.get("n_edges"), m.get("algorithm"))
+    # 2. Chunk-size study: every (problem, mode, chunk_size) group must have >= 3 rows.
+    for problem in ("kmeans", "graph", "montecarlo"):
+        for mode in ("sequential", "multicore", "distributed"):
+            for cs in (100, 1_000, 10_000, 50_000):
+                cnt = sum(
+                    1
+                    for r in results
+                    if r.problem == problem and r.mode == mode and r.chunk_size == cs
+                )
+                if cnt < 3:
+                    print(
+                        f"VALIDATION FAILED: chunk study {(problem, mode, cs)} has {cnt} rows (< 3).",
+                        file=sys.stderr,
+                    )
+                    sys.exit(1)
 
-    seq_keys = {workload_key(r) for r in results if r.mode == "sequential"}
+    # 3. Worker scaling: every (problem, mode, num_workers) group must have >= 3 rows.
+    for problem in ("kmeans", "graph", "montecarlo"):
+        for mode in ("multicore", "distributed"):
+            for nw in (1, 2, 4):
+                cnt = sum(
+                    1
+                    for r in results
+                    if r.problem == problem and r.mode == mode and r.num_workers == nw
+                )
+                if cnt < 3:
+                    print(
+                        f"VALIDATION FAILED: worker scaling {(problem, mode, nw)} has {cnt} rows (< 3).",
+                        file=sys.stderr,
+                    )
+                    sys.exit(1)
+
+    # 4. Every parallel row must have non-NaN speedup and speedup_incl_setup.
     for r in results:
-        if r.mode != "sequential" and workload_key(r) in seq_keys:
+        if r.mode != "sequential":
             if math.isnan(r.speedup) or math.isnan(r.speedup_incl_setup):
                 print(
                     f"VALIDATION FAILED: NaN speedup for {r.problem} {r.mode} "
@@ -75,7 +101,7 @@ def validate(results: list[ExperimentResult]) -> None:
                 )
                 sys.exit(1)
 
-    # 3. Cross-mode equality on primary configurations.
+    # 5. Cross-mode equality on primary configurations.
     for problem, size in [("kmeans", 100_000), ("graph", 3_000), ("montecarlo", 1_000_000)]:
         by_mode = {}
         for mode in ("sequential", "multicore", "distributed"):
@@ -133,7 +159,7 @@ def main() -> list[ExperimentResult]:
     cfg = default_portfolio_config(4)
 
     # ------------------------------------------------------------------
-    # 1. Mode comparison + Scheduling & Load-Balancing matrix (3 reps)
+    # 1. Mode comparison + Scheduling & Load-Balancing matrix (63 rows)
     # ------------------------------------------------------------------
     sched_variants = [
         ("static", False),
@@ -142,6 +168,7 @@ def main() -> list[ExperimentResult]:
     ]
 
     for rep in range(1, reps + 1):
+        print(f"[Matrix] rep {rep}/{reps}...", flush=True)
         # K-Means (100,000 points, chunk 10,000)
         results.append(
             run_kmeans(
@@ -156,6 +183,7 @@ def main() -> list[ExperimentResult]:
         )
         for mode in ("multicore", "distributed"):
             for sched, lb in sched_variants:
+                print(f"  [Matrix] rep={rep} kmeans {mode} {sched} lb={lb}", flush=True)
                 results.append(
                     run_kmeans(
                         pts_100k,
@@ -185,6 +213,7 @@ def main() -> list[ExperimentResult]:
         )
         for mode in ("multicore", "distributed"):
             for sched, lb in sched_variants:
+                print(f"  [Matrix] rep={rep} kmeans {mode} {sched} lb={lb}", flush=True)
                 results.append(
                     run_graph_processing(
                         out_adj,
@@ -213,6 +242,7 @@ def main() -> list[ExperimentResult]:
         )
         for mode in ("multicore", "distributed"):
             for sched, lb in sched_variants:
+                print(f"  [Matrix] rep={rep} kmeans {mode} {sched} lb={lb}", flush=True)
                 results.append(
                     run_monte_carlo(
                         1_000_000,
@@ -228,10 +258,10 @@ def main() -> list[ExperimentResult]:
                 )
 
     # ------------------------------------------------------------------
-    # 2. Worker scaling (1, 2, 4 workers) x 3 reps
-    #    (4 workers dynamic already ran above; run 1 and 2 workers here)
+    # 2. Worker scaling (1, 2, 4 workers) x 3 reps (36 new rows; 4w above)
     # ------------------------------------------------------------------
     for rep in range(1, reps + 1):
+        print(f"[Worker Scaling] rep {rep}/{reps}...", flush=True)
         for nw in (1, 2):
             for mode in ("multicore", "distributed"):
                 results.append(
@@ -271,57 +301,49 @@ def main() -> list[ExperimentResult]:
                 )
 
     # ------------------------------------------------------------------
-    # 3. Chunk-size study (100, 1000, 10000, 50000) x 3 reps
-    #    Uses 200,000 sims for Monte Carlo (with matching sequential baseline)
+    # 3. Chunk-size study (100, 1000, 10000, 50000) x 3 reps (108 rows)
+    #    All 3 problems, all 3 modes (sequential, multicore 4w, distributed 4w)
     # ------------------------------------------------------------------
     for rep in range(1, reps + 1):
-        results.append(
-            run_monte_carlo(
-                200_000,
-                cfg,
-                mode="sequential",
-                chunk_size=10_000,
-                seed=42,
-                repetition=rep,
-            )
-        )
         for cs in (100, 1_000, 10_000, 50_000):
-            if cs != 10_000:
+            print(f"[Chunk Study] rep {rep}/{reps}, chunk_size={cs}...", flush=True)
+            for mode in ("sequential", "multicore", "distributed"):
+                print(f"  [Chunk Study] rep={rep} cs={cs} {mode}", flush=True)
                 results.append(
                     run_kmeans(
                         pts_100k,
                         k=5,
-                        mode="multicore",
-                        num_workers=4,
+                        mode=mode,
+                        num_workers=4 if mode != "sequential" else 1,
                         chunk_size=cs,
                         initial_centers=init_c,
                         max_iter=15,
                         repetition=rep,
                     )
                 )
-            results.append(
-                run_graph_processing(
-                    out_adj,
-                    in_adj,
-                    algorithm="all",
-                    mode="multicore",
-                    num_workers=4,
-                    chunk_size=cs,
-                    pr_max_iter=20,
-                    repetition=rep,
+                results.append(
+                    run_graph_processing(
+                        out_adj,
+                        in_adj,
+                        algorithm="all",
+                        mode=mode,
+                        num_workers=4 if mode != "sequential" else 1,
+                        chunk_size=cs,
+                        pr_max_iter=20,
+                        repetition=rep,
+                    )
                 )
-            )
-            results.append(
-                run_monte_carlo(
-                    200_000,
-                    cfg,
-                    mode="multicore",
-                    num_workers=4,
-                    chunk_size=cs,
-                    seed=42,
-                    repetition=rep,
+                results.append(
+                    run_monte_carlo(
+                        1_000_000,
+                        cfg,
+                        mode=mode,
+                        num_workers=4 if mode != "sequential" else 1,
+                        chunk_size=cs,
+                        seed=42,
+                        repetition=rep,
+                    )
                 )
-            )
 
     compute_speedup_and_efficiency(results)
     out_csv = ROOT_DIR / "results" / "notebook_experiments.csv"

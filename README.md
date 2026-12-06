@@ -84,5 +84,5 @@ python scripts/run_experiments.py
 
 ### 4. Execute the Jupyter Notebook
 ```powershell
-jupyter nbconvert --to notebook --execute --inplace notebook/distributed_processing.ipynb
+jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=-1 notebook/distributed_processing.ipynb
 ```
