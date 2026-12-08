@@ -1,0 +1,3 @@
+dataset,n_nodes_loaded,n_edges_loaded,seed,mode,num_workers,chunk_size,execution_time_s,startup_time_s,total_wall_time_s,mean_bfs_unweighted_hops,dijkstra_weighted_time_s,mean_dijkstra_weighted_dist,top_pagerank_node,top_pagerank_val,top_degree_node,top_degree_val
+data_graph_100k_nodes.csv,100000,499975,42,sequential,1,10000,16.215977,0.0,16.215977,4.2848,2.934221,14.2201,0,0.000963,0,0.01133
+data_graph_100k_nodes.csv,100000,499975,42,multicore,4,10000,4.436832,5.262963,9.699795,4.2848,2.934221,14.2201,0,0.000963,0,0.01133

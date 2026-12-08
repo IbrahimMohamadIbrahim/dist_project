@@ -1,0 +1,4 @@
+metric,value,notes
+individual_seq_speedup_min,0.6383,Minimum uncleaned sequential repetition speedup in notebook_experiments.csv
+individual_seq_speedup_max,1.4387,Maximum uncleaned sequential repetition speedup in notebook_experiments.csv
+zero_cpu_rows_count,4.0,Rows with avg_cpu_percent == 0.0 (all fast kmeans sequential runs < 0.16s)

@@ -1,0 +1,4 @@
+dataset,n_rows,seed,mode,num_workers,chunk_size,execution_time_s,startup_time_s,total_wall_time_s,iterations,sse,ari_vs_truth,purity_vs_truth,max_center_diff_vs_sklearn,ari_vs_sklearn,sklearn_fit_time_s,sklearn_ari_vs_truth,sklearn_purity_vs_truth
+data_kmeans_1M_5clusters.csv,1000000,42,sequential,1,100000,1.422812,0.0,1.422812,5,287733037.24,0.999405,0.999762,7.673861546209082e-13,1.0,0.362355,0.999405,0.999762
+data_kmeans_1M_5clusters.csv,1000000,42,multicore,4,100000,1.074806,5.863074,6.93788,5,287733037.24,0.999405,0.999762,7.673861546209082e-13,1.0,0.362355,0.999405,0.999762
+data_kmeans_1M_5clusters.csv,1000000,42,distributed,4,100000,2.018922,6.749577,8.768499,5,287733037.24,0.999405,0.999762,7.815970093361102e-13,1.0,0.362355,0.999405,0.999762

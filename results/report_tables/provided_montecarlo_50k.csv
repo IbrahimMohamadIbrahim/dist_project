@@ -1,0 +1,4 @@
+method,n_rows_source,n_assets,n_paths,seed,execution_time_s,mean_return,prob_loss,var_95_return,cvar_95_return,worst_1pct_cvar
+Bootstrap (data_montecarlo_returns_50k_x_20.csv),50000,20,100000,42,8.249114,0.188582,0.0001,0.090736,0.06999,0.041098
+Repo GBM (empirical 20-asset params),50000,20,100000,42,0.096063,0.145952,0.00293,0.053202,,0.004871
+Repo GBM (default_portfolio_config(20)),0,20,100000,42,0.098036,0.110657,0.18581,-0.078911,,-0.172265

@@ -1,0 +1,4 @@
+repetition,num_workers,n_simulations,chunk_size,workers_killed,victim_worker,total_tasks,completed_tasks,tasks_rescheduled,failed_tasks_event_count,recovery_wall_time_s,compute_time_s,comm_overhead_est_s,peak_ram_mb,avg_cpu_percent,failure_detected,recovered,verified_against_sequential,all_simulations_completed,mean_return,var_95_return,worst_1pct_return
+1,4,400000,20000,1,tcp://127.0.0.1:64851,20,20,2,1,5.705104,0.027447,5.677657,673.07,89.85,True,True,True,True,0.113827,-0.131518,-0.24421
+2,4,400000,20000,1,tcp://127.0.0.1:64934,20,20,2,1,5.697546,0.027048,5.670498,676.47,85.03,True,True,True,True,0.113827,-0.131518,-0.24421
+3,4,400000,20000,1,tcp://127.0.0.1:65016,20,20,2,1,5.196705,0.03152,5.165185,673.65,81.15,True,True,True,True,0.113827,-0.131518,-0.24421
